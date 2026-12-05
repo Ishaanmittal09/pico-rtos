@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build & Run Unit Tests
+        run: make test
+
+      - name: Run AddressSanitizer + UBSan
+        run: make asan
+
+      - name: Run Mars Pathfinder Demo
+        run: make demo
