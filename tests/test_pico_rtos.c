@@ -420,6 +420,63 @@ static void test_software_timers(void) {
     ASSERT_EQ(stats.idle_ticks,   20U, "all 20 ticks ran idle task");
 }
 
+/* -------------------------------------------------------------------------
+ * Test 9: Nestable Port Critical-Section Hooks & Semaphore Locking
+ * ------------------------------------------------------------------------- */
+typedef struct {
+    uint32_t hw_lock_calls;
+    uint32_t hw_unlock_calls;
+    bool     locked;
+} crit_mock_t;
+
+static void mock_crit_enter(void *ctx) {
+    crit_mock_t *m = (crit_mock_t *)ctx;
+    m->hw_lock_calls++;
+    m->locked = true;
+}
+
+static void mock_crit_exit(void *ctx) {
+    crit_mock_t *m = (crit_mock_t *)ctx;
+    m->hw_unlock_calls++;
+    m->locked = false;
+}
+
+static void test_critical_section_hooks(void) {
+    printf("Test 9: Nestable port critical-section hooks & semaphore locking...\n");
+    rtos_init();
+
+    crit_mock_t mock;
+    memset(&mock, 0, sizeof(mock));
+    rtos_port_set_critical_hooks(mock_crit_enter, mock_crit_exit, &mock);
+
+    /* Nested enter/exit must only call hardware lock on 0->1 and unlock on 1->0 */
+    rtos_enter_critical();
+    rtos_enter_critical();
+    ASSERT_EQ(rtos_get_critical_nesting(), 2U, "critical nesting == 2");
+    ASSERT_EQ(mock.hw_lock_calls, 1U, "hardware lock called once on 0->1");
+    ASSERT_TRUE(mock.locked, "interrupts masked while nested");
+
+    rtos_exit_critical();
+    ASSERT_EQ(rtos_get_critical_nesting(), 1U, "critical nesting == 1 after first exit");
+    ASSERT_EQ(mock.hw_unlock_calls, 0U, "hardware unlock deferred until depth 0");
+    ASSERT_TRUE(mock.locked, "still locked at depth 1");
+
+    rtos_exit_critical();
+    ASSERT_EQ(rtos_get_critical_nesting(), 0U, "critical nesting == 0");
+    ASSERT_EQ(mock.hw_unlock_calls, 1U, "hardware unlock called on 1->0");
+    ASSERT_TRUE(!mock.locked, "unlocked at depth 0");
+
+    /* Semaphore give & count query must bracket shared state cleanly */
+    rtos_sem_t sem;
+    ASSERT_EQ(rtos_sem_init(&sem, 0U, 2U), RTOS_OK, "sem init");
+    uint32_t locks_before = mock.hw_lock_calls;
+    ASSERT_EQ(rtos_sem_give(&sem), RTOS_OK, "sem give succeeds under critical hook");
+    ASSERT_EQ(rtos_sem_get_count(&sem), 1U, "sem count == 1 under critical hook");
+    ASSERT_TRUE(mock.hw_lock_calls > locks_before, "semaphore acquired critical section");
+    ASSERT_EQ(mock.hw_lock_calls, mock.hw_unlock_calls, "critical enter/exit strictly balanced");
+    ASSERT_EQ(rtos_get_critical_nesting(), 0U, "nesting returns to 0 after semaphore calls");
+}
+
 int main(void) {
     printf("=== pico-rtos Unit Test Suite ===\n");
     test_priority_preemption();
@@ -430,6 +487,7 @@ int main(void) {
     test_semaphore_and_timeout();
     test_message_queue();
     test_software_timers();
+    test_critical_section_hooks();
 
     printf("\nResults: %u assertions run, %u failed.\n", g_tests_run, g_tests_failed);
     return (g_tests_failed == 0U) ? EXIT_SUCCESS : EXIT_FAILURE;
