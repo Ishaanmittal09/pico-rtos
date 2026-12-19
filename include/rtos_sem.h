@@ -15,7 +15,10 @@ rtos_status_t rtos_sem_init(rtos_sem_t *sem, uint32_t initial_count, uint32_t ma
 /* Decrement semaphore or block until signaled or timeout expires. */
 rtos_status_t rtos_sem_take(rtos_sem_t *sem, rtos_tick_t timeout);
 
-/* Increment semaphore (or wake highest-priority blocked waiter). Non-blocking / ISR-safe. */
+/* Increment semaphore (or wake highest-priority blocked waiter).
+ * Non-blocking; brackets shared wait-list & count updates with port critical-section hooks
+ * (interrupt-safe when an MCU interrupt-masking port hook is registered).
+ */
 rtos_status_t rtos_sem_give(rtos_sem_t *sem);
 
 /* Query current semaphore count. */

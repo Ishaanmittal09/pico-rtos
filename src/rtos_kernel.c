@@ -34,6 +34,41 @@ static rtos_trace_entry_t g_trace_buf[RTOS_TRACE_CAPACITY];
 static uint32_t           g_trace_head;
 static uint32_t           g_trace_count;
 
+/* Nestable port critical-section hooks */
+static rtos_port_lock_fn_t g_crit_enter_fn;
+static rtos_port_lock_fn_t g_crit_exit_fn;
+static void               *g_crit_ctx;
+static uint32_t            g_crit_nesting;
+
+void rtos_port_set_critical_hooks(rtos_port_lock_fn_t enter_fn,
+                                  rtos_port_lock_fn_t exit_fn,
+                                  void               *ctx) {
+    g_crit_enter_fn = enter_fn;
+    g_crit_exit_fn  = exit_fn;
+    g_crit_ctx      = ctx;
+}
+
+void rtos_enter_critical(void) {
+    if (g_crit_nesting == 0U && g_crit_enter_fn != NULL) {
+        g_crit_enter_fn(g_crit_ctx);
+    }
+    g_crit_nesting++;
+}
+
+void rtos_exit_critical(void) {
+    if (g_crit_nesting == 0U) {
+        return;
+    }
+    g_crit_nesting--;
+    if (g_crit_nesting == 0U && g_crit_exit_fn != NULL) {
+        g_crit_exit_fn(g_crit_ctx);
+    }
+}
+
+uint32_t rtos_get_critical_nesting(void) {
+    return g_crit_nesting;
+}
+
 static void idle_task_entry(rtos_tcb_t *self, void *arg) {
     (void)self;
     (void)arg;
@@ -243,6 +278,10 @@ void rtos_init(void) {
     g_idle_ticks       = 0U;
     g_trace_head       = 0U;
     g_trace_count      = 0U;
+    g_crit_enter_fn    = NULL;
+    g_crit_exit_fn     = NULL;
+    g_crit_ctx         = NULL;
+    g_crit_nesting     = 0U;
 
     g_idle_tcb.id                 = 0U;
     g_idle_tcb.name               = "IDLE";

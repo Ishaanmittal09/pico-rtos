@@ -3,6 +3,19 @@
 
 #include "rtos_types.h"
 
+/* Optional port critical-section hooks (e.g., __disable_irq / __enable_irq on an MCU).
+ * Nestable: hardware enter callback runs on 0->1 transition, exit runs on 1->0 transition.
+ * Defaults to no-op for single-threaded host simulation.
+ */
+typedef void (*rtos_port_lock_fn_t)(void *ctx);
+
+void     rtos_port_set_critical_hooks(rtos_port_lock_fn_t enter_fn,
+                                      rtos_port_lock_fn_t exit_fn,
+                                      void               *ctx);
+void     rtos_enter_critical(void);
+void     rtos_exit_critical(void);
+uint32_t rtos_get_critical_nesting(void);
+
 /* Initialize (or reset) the entire kernel state. Zero dynamic allocation. */
 void rtos_init(void);
 
